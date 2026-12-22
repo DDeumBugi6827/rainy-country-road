@@ -613,8 +613,10 @@ const skinOf=B=>{const m=mat(0xffffff,.5,0,{vertexColors:true});m.userData={key:
  .replace('#include <normal_fragment_maps>',`{vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float dt=dot(sx,r1)*faceDirection;vec2 dh=vec2(dFdx(skh),dFdy(skh));float lim=length(vec2(length(sx),length(sy)));dh=clamp(dh,-lim*.8,lim*.8);normal=normalize(abs(dt)*normal-sign(dt)*(dh.x*r1+dh.y*r2));}`)
  .replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
  {float nl=dot(normal,directionalLights[0].direction),s=max(0.,(nl+.5)/1.5)-max(0.,nl);reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.,.24,.11)*s*directionalLights[0].color*shadow(vCab,.0004)*.10;reflectedLight.indirectDiffuse*=mix(vec3(1.12,.97,.92),vec3(1.),vSk.x);}`)}};return m},hB=[-1,1].map(q=>({m:{value:new T.Matrix3()},w:{value:V(.053,-.05*q,.074)}})),skinH=hB.map(skinOf),skinM=skinOf({m:{value:new T.Matrix3()},w:{value:V()}});
-for(const q of[-1,1]){const a=q>0?.2:PI-.2,h=new T.Group();h.position.set(cos(a)*RW,sin(a)*RW,0);h.rotation.z=a;wheel.add(h);const hm=add(handGeo[q>0?1:0],skinH[q>0?1:0],h);hm.morphTargetInfluences=[0];hands.push({q,h,m:hm,home:a,phi:a,t:-1,wait:0});
- const f=V(FORE[0],q*FORE[1],FORE[2]).normalize(),w=new T.Object3D();w.position.set(.053,q*-.05,.074);h.add(w);wrists.push(w)}
+/* 손등이 운전자 쪽을 보도록 손 전체를 핸들 테두리를 축으로 돌려 쥔다 */
+const HOLD={home:.42,roll:.8};
+for(const q of[-1,1]){const a=q>0?HOLD.home:PI-HOLD.home,h=new T.Group(),hr=new T.Group();hr.rotation.y=-HOLD.roll;h.add(hr);h.position.set(cos(a)*RW,sin(a)*RW,0);h.rotation.z=a;wheel.add(h);const hm=add(handGeo[q>0?1:0],skinH[q>0?1:0],hr);hm.morphTargetInfluences=[0];hands.push({q,h,hr,m:hm,home:a,phi:a,t:-1,wait:0});
+ const f=V(FORE[0],q*FORE[1],FORE[2]).normalize(),w=new T.Object3D();w.position.set(.053,q*-.05,.074);hr.add(w);wrists.push(w)}
 /* 맨팔: 손목 단면에서 팔꿈치까지, 왼손목엔 시계, 오른손목엔 매듭 팔찌 */
 /* 긴팔 셔츠: 단추 달린 소맷부리와 팔꿈치 쪽으로 몰린 주름, 실이 교차하는 직물 */
 const weave=cv(256,256,(g,w,h)=>{const n=16,c=w/n;for(let j=0;j<n;j++)for(let i=0;i<n;i++){const o=(i+j)&1,r=rnd(i*31+j,9);const L=o?47+r*9:25+r*7;const gr=o?g.createLinearGradient(0,j*c,0,(j+1)*c):g.createLinearGradient(i*c,0,(i+1)*c,0);gr.addColorStop(0,`hsl(214 ${o?16:32}% ${L*.62}%)`);gr.addColorStop(.5,`hsl(212 ${o?16:32}% ${L}%)`);gr.addColorStop(1,`hsl(214 ${o?16:32}% ${L*.58}%)`);g.fillStyle=gr;g.fillRect(i*c,j*c,c+1,c+1)}});weave.wrapS=weave.wrapT=T.RepeatWrapping;
@@ -1022,6 +1024,6 @@ function loop(t){requestAnimationFrame(loop);const dt=(t-last)/1000;last=t;if(!(
  /* 크기를 바꾸면 캔버스가 지워지므로 반드시 그리기 전에 바꾼다 */
  if(++cnt===50){const f=acc/50;if(!ql&&f>.024&&pxNow()>.5){scale*=clamp(sqrt(.021/f),.82,.94);resize()}acc=cnt=0}
  update(dt);render()}
-window.demo={setQuality,audio,setSnd,wipe0:()=>glassU.uTc.value,gl,world,casters,wcam,strips,fields,maskS,wipe,onc,runs,hands,U,handMs,ccam,cab,T,S,key,update,render,setAuto,setMesh,look,resize};
+window.demo={HOLD,ELB,wrists,setQuality,audio,setSnd,wipe0:()=>glassU.uTc.value,gl,world,casters,wcam,strips,fields,maskS,wipe,onc,runs,hands,U,handMs,ccam,cab,T,S,key,update,render,setAuto,setMesh,look,resize};
 document.fonts?.ready.catch(()=>{}).then(()=>{update(.016);$('msg').textContent=matchMedia('(pointer:coarse)').matches?'아래 버튼을 누르면 직접 운전할 수 있어요. 가만히 두면 자동으로 달립니다.':'방향키나 WASD로 운전하고 스페이스로 핸드브레이크를 당깁니다. 가만히 두면 자동으로 달립니다.';$('go').hidden=false;if(!/[?&]still/.test(location.search))requestAnimationFrame(t=>{last=t;loop(t)})});
 </script></body></html>
