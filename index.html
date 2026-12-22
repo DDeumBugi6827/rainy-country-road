@@ -142,6 +142,9 @@ gl.autoClear=false;gl.shadowMap.enabled=true;gl.shadowMap.type=T.PCFSoftShadowMa
 const world=new T.Scene(),casters=new T.Scene(),wcam=new T.PerspectiveCamera(56,1,.4,900);
 const rtS=new T.WebGLRenderTarget(2048,2048,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});rtS.depthTexture=new T.DepthTexture(2048,2048,T.UnsignedIntType);rtS.depthTexture.compareFunction=T.LessEqualCompare;rtS.depthTexture.minFilter=rtS.depthTexture.magFilter=T.LinearFilter;U.uSh.value=rtS.depthTexture;
 const VTX=`invariant gl_Position;varying vec3 vP,vN,vC;varying vec2 vU;uniform float uT;
+ #ifdef HOUSE
+ varying vec3 vL,vM,vE;uniform vec3 uEye;
+ #endif
  #ifdef VC
  attribute vec3 color;
  #endif
@@ -157,11 +160,42 @@ const VTX=`invariant gl_Position;varying vec3 vP,vN,vC;varying vec2 vU;uniform f
  #ifdef ALPHA
  float sw=clamp(position.y*.12,0.,1.);w.xyz+=sw*vec3(sin(uT*1.1+w.z*.21+w.x*.13)*.09+sin(uT*3.7+w.x*1.9+w.y)*.022,sin(uT*2.9+w.z*1.7+w.y*1.3)*.02,0.);
  #endif
+ #ifdef HOUSE
+ vL=position;vM=normal;vE=transpose(mat3(m))*(uEye-w.xyz);
+ #endif
  vP=w.xyz;vN=mat3(m)*normal;gl_Position=projectionMatrix*viewMatrix*w;}`;
+/* ───────── 집 셰이딩 ─────────
+   집을 이루는 큰 덩어리(몸채, 처마, 담, 항아리, 물탱크…)를 거리 함수로 흉내 내, 틈과 구석이 얼마나 가려지는지 픽셀마다 잰다 */
+const HOUSEFN=`varying vec3 vL,vM,vE;
+float bx(vec3 p,vec3 c,vec3 b){vec3 q=abs(p-c)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
+float cyl(vec3 p,vec3 c,float r,float h){vec2 q=vec2(length(p.xz-c.xz)-r,abs(p.y-c.y)-h);return length(max(q,0.))+min(max(q.x,q.y),0.);}
+float hsd(vec3 p){float d=p.y-.055;
+ d=min(d,bx(p,vec3(0.,1.68,0.),vec3(4.96,1.25,2.96)));d=min(d,bx(p,vec3(0.,.17,0.),vec3(5.22,.23,3.22)));d=min(d,bx(p,vec3(0.,3.2,0.),vec3(5.88,.22,3.88)));
+ d=min(d,bx(p,vec3(.25,.50,3.58),vec3(1.76,.03,.48)));d=min(d,cyl(p,vec3(-6.35,1.05,-1.6),.60,.72));
+ d=min(d,min(cyl(p,vec3(-4.55,.92,3.31),.145,.46),cyl(p,vec3(-4.12,.92,3.31),.145,.46)));d=min(d,bx(p,vec3(4.35,.78,3.35),vec3(.40,.28,.14)));
+ d=min(d,bx(p,vec3(5.35,.12,5.),vec3(1.32,.11,.92)));{vec3 q=p-vec3(4.38,.55,4.4);q.x-=.64*clamp(floor(q.x/.64+.5),0.,3.);q.z-=.58*clamp(floor(q.z/.58+.5),0.,2.);d=min(d,length(q*vec3(1.,.62,1.))-.15);}
+ d=min(d,bx(p,vec3(-4.5,.5,7.6),vec3(2.9,.52,.19)));d=min(d,bx(p,vec3(4.65,.5,7.6),vec3(2.75,.52,.19)));d=min(d,bx(p,vec3(-7.4,.5,2.8),vec3(.19,.52,4.8)));d=min(d,bx(p,vec3(7.4,.5,4.3),vec3(.19,.52,3.3)));
+ return min(d,bx(vec3(abs(p.x-.15),p.y,p.z),vec3(1.6,.85,7.6),vec3(.23,.86,.23)));}
+float hao(vec3 p,vec3 n){if(p.y>2.86&&n.y>-.25)return 1.;float o=0.;
+ o+=.26*clamp(1.-hsd(p+n*.07)/.07,0.,1.);o+=.28*clamp(1.-hsd(p+n*.22)/.22,0.,1.);o+=.26*clamp(1.-hsd(p+n*.55)/.55,0.,1.);o+=.20*clamp(1.-hsd(p+n*1.15)/1.15,0.,1.);o=1.-.90*o;if(abs(n.y)<.5)o*=mix(.42,1.,smoothstep(.05,1.0,2.95-p.y));return o;}
+/* 불 켜진 창: xy=중심, zw=반 크기 (앞면 z=3.05) */
+vec4 wn(int i){return i==0?vec4(.25,1.55,1.32,.98):HOUSE==1?vec4(3.7,1.95,.72,.54):vec4(-3.45,1.95,.82,.54);}
+vec3 spill(vec3 p,vec3 n){float e=0.;for(int i=0;i<2;i++){vec4 w=wn(i);vec3 l=vec3(w.xy+clamp(p.xy-w.xy,-w.zw,w.zw)*.75,3.05)-p;float d2=dot(l,l);l/=sqrt(d2+1e-4);e+=w.z*w.w*4.*max(-l.z,0.)*(.18+.82*max(dot(n,l),0.))/(d2+.7);}
+ #if HOUSE!=1
+ {float sx=HOUSE==0?1.:-1.;vec3 l=vec3(sx*5.05,1.95+clamp(p.y-1.95,-.4,.4),(HOUSE==0?-1.3:1.2)+clamp(p.z-(HOUSE==0?-1.3:1.2),-.5,.5))-p;float d2=dot(l,l);l/=sqrt(d2+1e-4);e+=1.1*max(-l.x*sx,0.)*(.18+.82*max(dot(n,l),0.))/(d2+.7);}
+ #endif
+ return vec3(1.,.50,.19)*e*.62;}
+/* 젖은 바닥에 비친 창 */
+vec3 mirrorWin(vec3 p,vec3 n,float rough){vec3 V=normalize(vE),r=reflect(-V,n);if(r.z>-.02||p.z<3.1)return vec3(0.);vec3 h=p+r*((3.05-p.z)/r.z);float m=0.;for(int i=0;i<2;i++){vec4 w=wn(i);vec2 q=abs(h.xy-w.xy)-w.zw;float s=.05+rough*(p.z-3.);m+=smoothstep(s,-s,q.x)*smoothstep(s*2.5,-s*2.5,q.y);}
+ return vec3(1.,.55,.22)*m*(.05+.95*pow(1.-max(dot(n,V),0.),4.));}
+/* 집은 안개에 덜 묻히게 */
+vec3 extH(vec3 c,vec3 P){vec3 D=P-uEye;float L=length(D);return mix(c,hazeC(D/L)*.85,(1.-exp(-L*DENS))*.32);}
+#define ext extH
+`;
 const wmat=(o,depth,pre)=>new T.ShaderMaterial({...(pre===1?{colorWrite:false}:pre===2?{depthFunc:T.EqualDepth,depthWrite:false}:{}),uniforms:{...U,uMap:{value:o.map||null},uNor:{value:o.nor||null},uCol:{value:new T.Color(o.color??0xffffff)}},side:depth?T.DoubleSide:o.side??T.FrontSide,alphaToCoverage:!!o.alpha&&!depth&&pre!==2,colorWrite:!depth&&pre!==1,
- defines:{PRE:pre||0,TRANS:(o.trans||0).toFixed(3),GLOSS:(o.gloss||0).toFixed(3),BIAS:(o.alpha?.0016:.0006).toFixed(5),...(o.map?{MAP:1}:{}),...(o.alpha?{ALPHA:1}:{}),...(o.vc?{VC:1}:{}),...(o.nor?{NOR:1}:{}),...(o.bk?{BK:1}:{}),...(o.emis?{EMIS:o.emis.toFixed(2)}:{}),...(o.film?{FILM:o.film.toFixed(2)}:{}),GAIN:(o.gain||1).toFixed(2)},vertexShader:VTX,
+ defines:{PRE:pre||0,TRANS:(o.trans||0).toFixed(3),GLOSS:(o.gloss||0).toFixed(3),BIAS:(o.alpha?.0016:.0006).toFixed(5),...(o.map?{MAP:1}:{}),...(o.alpha?{ALPHA:1}:{}),...(o.vc?{VC:1}:{}),...(o.nor?{NOR:1}:{}),...(o.bk?{BK:1}:{}),...(o.house!=null?{HOUSE:o.house,HKIND:o.hk||0}:{}),...(o.bump?{BUMP:o.bump.toFixed(2)}:{}),...(o.emis?{EMIS:o.emis.toFixed(2)}:{}),...(o.film?{FILM:o.film.toFixed(2)}:{}),GAIN:(o.gain||1).toFixed(2)},vertexShader:VTX,
  fragmentShader:pre===1?`uniform sampler2D uMap;varying vec2 vU;void main(){float al=1.;\n#ifdef ALPHA\n al=texture2D(uMap,vU).a;{vec2 tz=fwidth(vU)*vec2(textureSize(uMap,0));al*=1.+.20*max(0.,log2(max(tz.x,tz.y)));}al=clamp((al-.42)/max(fwidth(al),.001)+.5,0.,1.);if(al<.05)discard;\n#endif\n gl_FragColor=vec4(0.,0.,0.,al);}`:depth?(o.alpha?`uniform sampler2D uMap;varying vec2 vU;void main(){if(texture2D(uMap,vU).a<.4)discard;gl_FragColor=vec4(1.);}`:`void main(){gl_FragColor=vec4(1.);}`):
- LIGHT+`varying vec3 vP,vN,vC;varying vec2 vU;uniform sampler2D uMap,uNor;uniform vec3 uCol;void main(){vec3 N=normalize(vN),V=normalize(uEye-vP);vec3 a=uCol*vC;
+ LIGHT+(o.house!=null?HOUSEFN:'')+`varying vec3 vP,vN,vC;varying vec2 vU;uniform sampler2D uMap,uNor;uniform vec3 uCol;void main(){float gls=GLOSS;vec3 N=normalize(vN),V=normalize(uEye-vP);vec3 a=uCol*vC;
  #ifdef FILM
  a=vec3(1.);
  #endif
@@ -173,6 +207,11 @@ float al=1.;
  if(PRE!=2){{vec2 tz=fwidth(vU)*vec2(textureSize(uMap,0));al*=1.+.20*max(0.,log2(max(tz.x,tz.y)));}al=clamp((al-.42)/max(fwidth(al),.001)+.5,0.,1.);if(al<.05)discard;}
  #else
  if(!gl_FrontFacing)N=-N;a*=.86+.28*texture2D(uNoise,vP.xz*.4+vP.y*.31).r;
+ #endif
+ #ifdef BUMP
+ /* 사진의 밝기를 높이로 삼아 벽돌 줄눈과 미장 자국을 도드라지게 */
+ {vec3 q0=dFdx(vP),q1=dFdy(vP);vec2 u0=dFdx(vU),u1=dFdy(vU);vec3 a1=cross(q1,N),a0=cross(N,q0),Tn=a1*u0.x+a0*u1.x,Bn=a1*u0.y+a0*u1.y;float im=inversesqrt(max(max(dot(Tn,Tn),dot(Bn,Bn)),1e-20));const vec3 lw=vec3(.35,.5,.15);const float e=1.6/1024.;
+  float h0=dot(t.rgb,lw),hx=dot(textureGrad(uMap,vU+vec2(e,0.),u0,u1).rgb,lw),hy=dot(textureGrad(uMap,vU+vec2(0.,e),u0,u1).rgb,lw);vec2 g=clamp(vec2(h0-hx,h0-hy)*BUMP,-1.4,1.4);N=normalize(Tn*im*g.x+Bn*im*g.y+N);a*=.80+.40*smoothstep(.12,.55,h0);}
  #endif
  #ifdef NOR
  {vec3 q0=dFdx(vP),q1=dFdy(vP);vec2 u0=dFdx(vU),u1=dFdy(vU);vec3 a1=cross(q1,N),a0=cross(N,q0),Tn=a1*u0.x+a0*u1.x,Bn=a1*u0.y+a0*u1.y;float im=inversesqrt(max(max(dot(Tn,Tn),dot(Bn,Bn)),1e-20));vec3 m=texture2D(uNor,vU).xyz*2.-1.;
@@ -187,8 +226,34 @@ float al=1.;
  a*=.55+.6*clamp(m.z*1.6-.6,0.,1.);N=normalize(Tn*im*m.x+Bn*im*m.y+N*max(m.z,.25));}
  #endif
  if(vC.r>1.5){gl_FragColor=vec4(ext(vC,vP),1.);return;}
+ #ifdef HOUSE
+ vec3 Ln=normalize(vM)*(gl_FrontFacing?1.:-1.),add=vec3(0.);float ao=1.;
+ #ifndef EMIS
+ {vec3 p=vL;float hu=p.x+p.z,n1=texture2D(uNoise,vec2(hu*.21,p.y*.23+.3)).r,n2=texture2D(uNoise,vec2(hu*1.3+.1,p.y*1.1)).r,run=texture2D(uNoise,vec2(hu*.62,p.y*.028+.5)).r,side=1.-smoothstep(.45,.75,abs(Ln.y));
+ #if HKIND!=1
+  ao=hao(p,Ln);
+ #endif
+ #if HKIND==1
+  /* 기와: 비에 젖어 짙고 번들거린다. 골을 따라 이끼 */
+  a*=vec3(1.02,.96,.92);gls=.42+.25*n1;a=mix(a,a*vec3(.62,.80,.42),.55*smoothstep(.50,.66,n1));a*=.70+.55*n2;{float row=fract(p.y*4.6);a*=.74+.26*smoothstep(.0,.30,row);}
+ #elif HKIND==2
+  /* 마당: 물이 고여 비친다 */
+  if(Ln.y>.8){float pud=smoothstep(.46,.60,texture2D(uNoise,p.xz*.11).r*.75+texture2D(uNoise,p.xz*.45).r*.25);a*=mix(.62,.40,pud);gls=mix(.30,.75,pud);vec4 w=texture2D(uNoise,p.xz*.9+vec2(0.,uT*.05));vec3 nn=normalize(vec3((w.g-.5)*mix(.30,.05,pud),1.,(w.b-.5)*mix(.30,.05,pud)));add+=mirrorWin(p,nn,mix(.16,.05,pud))*mix(.55,1.3,pud);}
+  else{a*=.72;gls=.25;}
+ #else
+  float wet=side*max(.75*smoothstep(.50,.68,run)*smoothstep(2.75,1.7,p.y),smoothstep(1.05,.35,p.y+(n1-.5)*.7));
+  #if HKIND==3
+   /* 소품: 칠이 바래고 때가 흐른 자국 */
+   a*=mix(.58,1.10,n1*.55+n2*.45);a*=1.-.32*side*smoothstep(.48,.70,run);a=mix(a,a*vec3(.95,.74,.56),.30*smoothstep(.55,.72,n2));wet=max(wet,.35);gls=mix(gls,.70,wet);a*=mix(1.,.80,wet);
+  #else
+   a*=mix(.84,1.10,n1);a*=mix(1.,.56,wet);a=mix(a,a*vec3(.74,.86,.56),.45*side*smoothstep(.95,.30,p.y)*smoothstep(.42,.62,n2));gls=mix(gls,.42,wet);
+  #endif
+ #endif
+  add+=a*GAIN*.80*spill(p,Ln)*mix(ao,1.,.35)+gls*.10*spill(p,Ln)*pow(1.-max(dot(Ln,normalize(vE)),0.),3.);}
+ #endif
+ #endif
  #ifdef EMIS
- {float gl=pow(1.-max(dot(N,V),0.),4.);gl_FragColor=vec4(ext(a*a*EMIS+ambient(reflect(-V,N))*(.06+.6*gl),vP),1.);return;}
+ {float gl=pow(1.-max(dot(N,V),0.),4.);gl_FragColor=vec4(ext(a*a*EMIS+ambient(reflect(-V,N))*(.06+.6*gl),vP),1.5);return;}
  #endif
  #ifdef FILM
  {float hh=min(vU.y,FILM-vU.y),bay=vC.r;vec3 dt=texture2D(uMap,vU*vec2(.19,.17)).rgb;float gr=dt.r*.6+dt.g*.4,low=smoothstep(1.7,.2,hh);
@@ -199,7 +264,11 @@ float al=1.;
  float cl=1.-.62*gr*(.55+.7*low);vec3 c=lit(vP,N,V,vec3(.42,.45,.45)*(.55+.45*cl),.75,GLOSS,BIAS)*(.30+.10*cl)+ins*cl*1.15;c=mix(c,c*vec3(.72,.76,.58),low*gr);
  float fr=pow(1.-max(dot(N,V),0.),4.);c=mix(c,hazeC(reflect(-V,N))*.9+up*.25,.04+.45*fr);gl_FragColor=vec4(ext(c,vP),1.);return;}
  #endif
- a*=.80*GAIN;gl_FragColor=vec4(ext(lit(vP,N,V,a,TRANS,GLOSS,BIAS),vP),al);}`});
+ a*=.80*GAIN;
+ #ifdef HOUSE
+ gl_FragColor=vec4(ext(lit(vP,N,V,a,TRANS,gls,BIAS)*mix(ao*ao,ao,.45)+add,vP),1.5);return;
+ #endif
+ gl_FragColor=vec4(ext(lit(vP,N,V,a,TRANS,gls,BIAS),vP),al);}`});
 
 /* ───────── 땅: 아스팔트, 풀밭, 논, 밭, 산비탈 ───────── */
 {const D=[];for(let a=0;a<7;a+=.5)D.push(a);for(let a=7.2,w=.8;a<310;a+=w,w*=1.14)D.push(a);const cols=[...D.slice(1).reverse().map(x=>-x),...D];
@@ -379,7 +448,7 @@ function farm(v){const wall=[],brick=[],roof=[],stone=[],plank=[],conc=[],misc=[
 const ghAt=k=>{for(let j=0;j<7;j++){const s=k*300+120+j*22,q=rnd(k,130)<.5?-1:1;if(hz(q,s)<.02&&hz(q,s+15)<.02&&hz(q,s-15)<.02&&grove(s)<.35)return{s,q}}return null};
 const farmAt=(k,i)=>{for(let j=0;j<6;j++){const s=k*190+i*63+rnd(k,110+i)*12+j*6,q=(rnd(k,113+i)<.5?-1:1)*(j%2?-1:1);if([-9,0,9].some(e=>hz(q,s+e)>.02||grove(s+e)>.25))continue;const g=Math.round((s-180)/300);if([g-1,g,g+1].some(x=>{const a=ghAt(x);return a&&a.q===q&&abs(a.s-s)<24}))continue;return{s,q}}return null};
 [0,1,2].forEach(i=>{const F=farm(i),pl=(k,o)=>{const a=farmAt(k,i);if(!a)return false;put(o,a.q*(16.6+rnd(k,116+i)*3),a.s,.02);o.rotation.y+=(a.q>0?-PI/2:PI/2)+.14*(rnd(k,119+i)-.5)},S1=(p,o,c)=>strip(mergeGeometries(F[p]),o,760,190,80,pl,c);
- S1('wall',{map:TX.wall,gain:1.35,color:[0xf1e6d2,0xe9ecee,0xd8cbb0][i],gloss:.03});S1('roof',{map:i?TX.roofA:TX.roofB,nor:TX.roof_n,color:[0xffffff,0xa9c6e6,0xffffff][i],gain:i===1?1.5:1,gloss:.55});S1('stone',{map:TX.stone,nor:TX.stone_n,gloss:.10});S1('brick',{map:TX.brick,gloss:.08});S1('plank',{map:TX.plank,gloss:.22},false);S1('conc',{map:TX.wall,color:0x9a968c,gloss:.12},false);S1('misc',{vc:1,gloss:.42});S1('lit',{map:winTex,emis:1.75,gloss:.5},false)});
+ S1('wall',{house:i,bump:5,map:TX.wall,gain:1.35,color:[0xf1e6d2,0xe9ecee,0xd8cbb0][i],gloss:.03});S1('roof',{house:i,hk:1,map:i?TX.roofA:TX.roofB,nor:TX.roof_n,color:[0xffffff,0xa9c6e6,0xffffff][i],gain:i===1?1.5:1,gloss:.55});S1('stone',{house:i,map:TX.stone,nor:TX.stone_n,gloss:.10});S1('brick',{house:i,bump:7,map:TX.brick,gloss:.08});S1('plank',{house:i,bump:5,map:TX.plank,gloss:.22},false);S1('conc',{house:i,hk:2,bump:3,map:TX.wall,color:0x9a968c,gloss:.12},false);S1('misc',{house:i,hk:3,vc:1,gloss:.42});S1('lit',{house:i,map:winTex,emis:1.75,gloss:.5},false)});
 
 /* ───────── 비닐하우스: 골조 사이로 처진 비닐, 옆 환기 치마, 안쪽 작물과 보온등 ───────── */
 {const HS=1.15,RX=2.6,RY=1.75,LEN=26,NZ=104,NA=30,RIB=1.3,film=[],pipe=[],misc=[];
@@ -769,7 +838,7 @@ const fogU={...U,t:{value:rtW.texture},dp:{value:rtW.depthTexture},iPV:{value:ne
 const fogQ=quad(fogU,LIGHT+SKY+GROUND+WET+`uniform sampler2D t,dp;uniform mat4 iPV,uPV;uniform int uSteps;varying vec2 v;
  float lin(float z){return .4*900./(900.-z*(900.-.4));}
  void main(){float z=texture2D(dp,v).r;vec4 p=iPV*vec4(v*2.-1.,z*2.-1.,1.);vec3 P=p.xyz/p.w,D=P-uEye;float L=length(D);D/=L;
-  if(z<1e-4){gl_FragColor=vec4(hazeC(normalize(vec3(D.x,.0,D.z)))*.55,1.);return;}vec3 c=texture2D(t,v).rgb;float j=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))));
+  if(z<1e-4){gl_FragColor=vec4(hazeC(normalize(vec3(D.x,.0,D.z)))*.55,1.);return;}vec4 c0=texture2D(t,v);vec3 c=c0.rgb;float hs=clamp((c0.a-1.)*2.,0.,1.);float j=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00583))));
   if(z>=.99999)c=sky(D);else if(D.y<.02&&L<230.){float s=-P.z,cu=cd(s),d=(P.x-cx(s))/sqrt(1.+cu*cu),a=abs(d);
    if(a<3.4&&abs(P.y-hgt(d,s))<.05+L*.0016){float pu=puddle(d,s),road=1.-smoothstep(2.95,3.3,a),k=inversesqrt(1.+cu*cu),near=smoothstep(26.,5.,L);vec3 F=vec3(cu*k,0.,-k);
     vec4 n1=texture2D(uNoise,vec2(d,s)*.9),n2=texture2D(uNoise,vec2(d,s)*vec2(.35,.22));vec2 b=(n1.gb-.5)*mix(.085,.006,pu)*mix(.35,1.,near)+(n2.gb-.5)*mix(.05,.012,pu);b+=ripple(vec2(d,s))*near*mix(.02,.085,pu);
@@ -780,7 +849,7 @@ const fogQ=quad(fogU,LIGHT+SKY+GROUND+WET+`uniform sampler2D t,dp;uniform mat4 i
     float fr=.03+.97*pow(1.-max(dot(-D,N),0.),5.);float amt=road*mix(.62,1.,pu);c=mix(c,rf*mix(vec3(.92),vec3(1.),pu),clamp(fr*amt*1.15,0.,1.)*exp(-L*DENS*.7));}}
   /* 공기 중 빛: 해, 전조등, 가로등 */
   float mx=min(L,48.),sc=0.,hb=0.;for(int i=0;i<9;i++){float x=2.+(mx-2.)*(float(i)+j)/9.;vec3 q=uEye+D*x;{vec3 k=(uShM*vec4(q,1.)).xyz*.5+.5;vec2 e=abs(k.xy-.5);sc+=max(e.x,e.y)>.49||k.z>1.?.5:texture(uSh,k-vec3(0.,0.,.0005));}hb+=min(beam(q),2.)*exp(-x*.03);}
-  float m=max(dot(D,uSun),0.);c+=vec3(1.,.46,.18)*(sc/9.)*(mx/48.)*(.004+.085*pow(m,7.));c+=HEADC*hb/9.*(mx/48.)*.035;
+  float m=max(dot(D,uSun),0.);c+=(1.-.62*hs)*vec3(1.,.46,.18)*(sc/9.)*(mx/48.)*(.004+.085*pow(m,7.));c+=HEADC*hb/9.*(mx/48.)*.035;
   for(int i=0;i<4;i++){vec3 l=uLamp[i].xyz-uEye;float b=dot(l,D),h=sqrt(max(dot(l,l)-b*b,.012));c+=LAMPC*uLamp[i].w*.0026*(atan((L-b)/h)+atan(b/h))/h*exp(-max(b,0.)*.006);}
   gl_FragColor=vec4(c,1.);}`);
 /* 카메라 모션 블러: 한 프레임 동안 움직인 만큼 바깥 풍경을 흘린다 */
