@@ -8,9 +8,10 @@
 - 이어폰을 권합니다. 끊기면 오른쪽 위에서 해상도를 낮추세요.
 
 ## 사용한 소재
-모두 CC0 또는 퍼블릭 도메인으로 공개된 소재를 가공했습니다.
+따로 적지 않은 것은 CC0 또는 퍼블릭 도메인 소재를 가공한 것입니다.
 
 - 텍스처: Poly Haven, ambientCG
 - 빗소리(Freesound): richwise 466241, RutgerMuller 158689, simonspiers 394600, kvgarlic "Light Rain Distant Thunder July 5th 2016"
+- 차 지붕 빗소리: [Moodist](https://github.com/remvze/moodist)의 rain-on-car-roof를 잘라 섞고 다른 빗소리와 합쳐 가공 (Moodist 표기: Pixabay Content License 또는 CC0)
 - 엔진(Freesound): AlexanderChe 362942, Nox_Sound 522221, dezoris 183654
 - 라이브러리: three.js (MIT)
